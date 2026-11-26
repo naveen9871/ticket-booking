@@ -10,7 +10,7 @@ from app.core.config import settings
 from app.core.deps import get_current_user
 from app.data.dummy_data import seed_data
 from app.db import get_session
-from app.models import AuditLog, Booking, Movie, Screen, Showtime, Theatre, User
+from app.models import AuditLog, Booking, Movie, Screen, Showtime, Theatre, TheatreProfile, User
 from app.services.catalog import create_showtime, ensure_movie, ensure_screen, ensure_theatre, import_catalog
 
 router = APIRouter(prefix="/admin", tags=["admin"])
@@ -159,3 +159,40 @@ def get_recent_bookings(
     require_admin(user)
     bookings = session.exec(select(Booking).order_by(Booking.created_at.desc()).limit(limit)).all()
     return {"bookings": bookings}
+
+
+class ApprovalRequest(BaseModel):
+    status: str
+
+
+@router.post("/theatres/{theatre_id}/approval")
+def set_theatre_approval(
+    theatre_id: int,
+    payload: ApprovalRequest,
+    session: Session = Depends(get_session),
+    user=Depends(get_current_user),
+):
+    require_admin(user)
+    status = payload.status.upper()
+    if status not in {"APPROVED", "REJECTED", "PENDING"}:
+        raise HTTPException(status_code=400, detail="Status must be APPROVED, REJECTED, or PENDING")
+    theatre = session.exec(select(Theatre).where(Theatre.id == theatre_id)).first()
+    if not theatre:
+        raise HTTPException(status_code=404, detail="Theatre not found")
+    profile = session.exec(select(TheatreProfile).where(TheatreProfile.theatre_id == theatre_id)).first()
+    if not profile:
+        profile = TheatreProfile(theatre_id=theatre_id, approval_status=status)
+    profile.approval_status = status
+    profile.updated_at = datetime.utcnow()
+    session.add(profile)
+    session.add(
+        AuditLog(
+            actor_user_id=user.id,
+            action=f"THEATRE_{status}",
+            resource_type="Theatre",
+            resource_id=str(theatre_id),
+            metadata_json="{}",
+        )
+    )
+    session.commit()
+    return {"theatre_id": theatre_id, "approval_status": status, "name": theatre.name}

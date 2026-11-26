@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { useGoogleLogin } from '@react-oauth/google'
 import { useAuth } from '../hooks/useAuth'
@@ -7,6 +7,8 @@ import { useAuth } from '../hooks/useAuth'
 export default function LoginPage() {
   const { login, googleLogin, isLoggedIn } = useAuth()
   const navigate = useNavigate()
+  const location = useLocation()
+  const from = (location.state as { from?: { pathname: string; state?: unknown } } | null)?.from
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
@@ -15,14 +17,21 @@ export default function LoginPage() {
 
   // Redirect if already logged in
   useEffect(() => {
-    if (isLoggedIn) navigate('/', { replace: true })
-  }, [isLoggedIn, navigate])
+    if (isLoggedIn) navigate(from?.pathname || '/', { state: from?.state, replace: true })
+  }, [isLoggedIn, navigate, from])
 
   const DEMO_ACCOUNTS = [
     { label: '🎬 Demo User', email: 'user@ticketly.demo', password: 'demo123', role: 'User' },
     { label: '🛡️ Admin', email: 'admin@ticketly.demo', password: 'admin123', role: 'Super Admin' },
     { label: '🏟️ Theatre Owner', email: 'owner@ticketly.demo', password: 'owner123', role: 'Theatre Owner' },
   ]
+
+  const destination = (user: { is_admin?: boolean; roles?: string[] }) => {
+    if (from?.pathname) return from.pathname
+    if (user.is_admin) return '/admin'
+    if (user.roles?.includes('THEATRE_OWNER')) return '/owner'
+    return '/'
+  }
 
   const handleLogin = async (e?: { preventDefault: () => void }, preEmail?: string, prePass?: string) => {
     e?.preventDefault()
@@ -32,7 +41,7 @@ export default function LoginPage() {
     setLoading(true)
     try {
       const user = await login(em, pw)
-      navigate(user.is_admin ? '/admin' : '/')
+      navigate(destination(user), { state: from?.state, replace: true })
     } catch {
       setError('Invalid email or password. Try a demo account below.')
     } finally {
@@ -46,7 +55,7 @@ export default function LoginPage() {
       setLoading(true)
       try {
         const user = await googleLogin(tokenResponse.access_token)
-        navigate(user.is_admin ? '/admin' : '/')
+        navigate(destination(user), { state: from?.state, replace: true })
       } catch (err: any) {
         setError(`Google Login failed: ${err.message || String(err)}`)
       } finally {

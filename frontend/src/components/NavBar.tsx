@@ -29,7 +29,7 @@ export function NavBar({ city, onCityChange }: Props) {
   }, [])
 
   const links = [
-    { to: '/', label: 'Discover' },
+    { to: '/', label: 'Movies' },
     { to: '/owner', label: 'For theatres', show: true },
     { to: '/admin', label: 'Admin', show: user?.is_admin },
   ]

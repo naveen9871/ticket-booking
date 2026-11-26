@@ -1,9 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
-import { motion } from 'framer-motion'
 import api from '../api'
 import { TheatreCard } from '../components/TheatreCard'
-import { DemandBar } from '../components/DemandBar'
 
 const FORMATS = ['All', 'IMAX', 'Dolby', '4DX', '2D', '3D']
 
@@ -36,6 +34,7 @@ export default function MovieDetailPage() {
   const [selectedFormat, setSelectedFormat] = useState('All')
   const [selectedDate, setSelectedDate] = useState(0)
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
 
   const dates = Array.from({ length: 5 }, (_, i) => {
     const d = new Date(); d.setDate(d.getDate() + i)
@@ -43,12 +42,13 @@ export default function MovieDetailPage() {
   })
 
   useEffect(() => {
+    const city = localStorage.getItem('ticketly_city') || 'Bengaluru'
     Promise.allSettled([
       api.get(`/movies/${id}`),
-      api.get(`/showtimes/?movie_id=${id}&limit=30`),
+      api.get('/showtimes', { params: { movie_id: id, city } }),
     ]).then(([movieRes, stRes]) => {
       if (movieRes.status === 'fulfilled') setMovie(movieRes.value.data)
-      else setMovie(FALLBACK_MOVIE)
+      else setError(movieRes.reason?.response?.data?.detail || 'This movie could not be loaded.')
       if (stRes.status === 'fulfilled') setShowtimes(stRes.value.data)
     }).finally(() => setLoading(false))
   }, [id])
@@ -61,20 +61,25 @@ export default function MovieDetailPage() {
     return sameDay && sameFormat
   })
 
-  const fallbackShowtimes: Showtime[] = Array.from({ length: 8 }, (_, i) => ({
-    id: i + 1,
-    movie_id: Number(id) || 1,
-    start_time: new Date(Date.now() + (i * 3 + 6) * 3600000).toISOString(),
-    base_price: [240, 320, 480, 560, 680][i % 5],
-    format: ['2D', 'IMAX', 'Dolby Atmos', '4DX', '3D'][i % 5],
-    status: 'SCHEDULED',
-    theatre_name: ['PVR Orion', 'INOX Vega', 'PVR Forum', 'Cinepolis Nexus', 'Miraj Cinemas'][i % 5],
-    screen_name: `Screen ${(i % 4) + 1}`,
-    city: 'Bengaluru',
-  }))
+  const displayShowtimes = filteredShowtimes
+  const nearbyTheatres = Array.from(
+    new Map(showtimes.filter(st => st.theatre_name).map(st => [st.theatre_id || st.theatre_name, st])).values()
+  ).slice(0, 4)
 
-  const displayShowtimes = filteredShowtimes.length > 0 ? filteredShowtimes : fallbackShowtimes
-  const m = movie || FALLBACK_MOVIE
+  if (loading) return (
+    <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', background: 'var(--surface-base)', color: 'var(--text-muted)' }}>
+      Loading movie…
+    </div>
+  )
+  if (!movie) return (
+    <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', background: 'var(--surface-base)', padding: 24 }}>
+      <div style={{ textAlign: 'center' }}>
+        <p style={{ fontSize: 18, marginBottom: 12 }}>{error || 'Movie not found.'}</p>
+        <button className="btn btn-primary" onClick={() => navigate('/')}>Back to movies</button>
+      </div>
+    </div>
+  )
+  const m = movie
 
   return (
     <div style={{ minHeight: '100vh', background: 'var(--surface-base)' }}>
@@ -98,8 +103,8 @@ export default function MovieDetailPage() {
               </h1>
               <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', marginBottom: 14 }}>
                 <span style={{ fontSize: 18, fontWeight: 700, color: '#F5A623' }}>⭐ {m.rating}</span>
-                {m.tags?.split(',').slice(0, 3).map(t => (
-                  <span key={t} className="pill pill-teal" style={{ fontSize: 10 }}>{t.trim()}</span>
+                {m.tags?.split(',').map(t => t.trim()).filter(t => t && t !== 'poc-v1').slice(0, 3).map(t => (
+                  <span key={t} className="pill pill-teal" style={{ fontSize: 10 }}>{t}</span>
                 ))}
               </div>
               <p style={{ color: 'rgba(237,244,242,0.65)', fontSize: 14, maxWidth: 600, lineHeight: 1.6 }}>{m.description}</p>
@@ -156,46 +161,40 @@ export default function MovieDetailPage() {
             </div>
 
             {/* Showtimes */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              {displayShowtimes.map((st, i) => (
-                <motion.div
-                  key={st.id}
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: i * 0.04 }}
-                  style={{
-                    display: 'grid', gridTemplateColumns: '90px 1fr auto auto',
-                    gap: 14, alignItems: 'center',
-                    background: 'var(--surface-02)',
-                    border: '1px solid var(--border-subtle)',
-                    borderRadius: 12, padding: '14px 16px',
-                  }}
-                >
-                  <div>
-                    <div style={{ fontSize: 20, fontWeight: 800, fontFamily: "'Space Grotesk',sans-serif", color: '#EDF4F2' }}>
-                      {new Date(st.start_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                    </div>
-                    <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
-                      {new Date(st.start_time).toLocaleDateString('en', { weekday: 'short', day: 'numeric', month: 'short' })}
-                    </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+              {displayShowtimes.length === 0 && (
+                <div style={{ padding: 28, textAlign: 'center', color: 'var(--text-muted)', background: 'var(--surface-02)', borderRadius: 12 }}>
+                  No shows in {localStorage.getItem('ticketly_city') || 'this city'} for this date. Try another day or switch city from the top bar.
+                </div>
+              )}
+              {Array.from(
+                displayShowtimes.reduce((groups, st) => {
+                  const key = `${st.theatre_name}|${st.screen_name}|${st.format}`
+                  const list = groups.get(key) || []
+                  list.push(st)
+                  groups.set(key, list)
+                  return groups
+                }, new Map<string, Showtime[]>()),
+              ).map(([key, shows]) => (
+                <div key={key} style={{ background: 'var(--surface-02)', border: '1px solid var(--border-subtle)', borderRadius: 12, padding: 16 }}>
+                  <div style={{ fontWeight: 700, marginBottom: 4 }}>{shows[0].theatre_name}</div>
+                  <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 12 }}>
+                    {shows[0].screen_name} · {shows[0].format} · {shows[0].city}
                   </div>
-                  <div>
-                    <div style={{ fontWeight: 600, fontSize: 14, marginBottom: 3 }}>{st.theatre_name || 'Theatre'}</div>
-                    <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{st.screen_name} · {st.city}</div>
-                    <span className="pill pill-teal" style={{ fontSize: 9, marginTop: 6, display: 'inline-block' }}>{st.format}</span>
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    {shows.map(st => (
+                      <button
+                        key={st.id}
+                        className="btn btn-secondary"
+                        onClick={() => navigate(`/seats/${st.id}`)}
+                        style={{ minWidth: 108, flexDirection: 'column', gap: 2, padding: '8px 12px' }}
+                      >
+                        <span>{new Date(st.start_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                        <span style={{ fontSize: 11, color: '#F5A623' }}>₹{st.base_price}</span>
+                      </button>
+                    ))}
                   </div>
-                  <div style={{ textAlign: 'right' }}>
-                    <div style={{ fontSize: 18, fontWeight: 800, color: '#F5A623' }}>₹{st.base_price}</div>
-                    <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>per seat</div>
-                  </div>
-                  <button
-                    className="btn btn-primary"
-                    onClick={() => navigate(`/seats/${st.id}`)}
-                    style={{ padding: '10px 16px' }}
-                  >
-                    Book →
-                  </button>
-                </motion.div>
+                </div>
               ))}
             </div>
           </div>
@@ -203,30 +202,34 @@ export default function MovieDetailPage() {
           {/* Right — theatre info */}
           <div>
             <div style={{ background: 'var(--surface-02)', border: '1px solid var(--border-subtle)', borderRadius: 14, padding: 18, marginBottom: 16 }}>
-              <p className="eyebrow" style={{ marginBottom: 10 }}>AI Demand Forecast</p>
-              <DemandBar pct={94} label="Overall demand" color="gold" />
-              <div style={{ marginTop: 10 }}>
-                <DemandBar pct={78} label="Weekend availability" color="teal" />
-              </div>
-              <div style={{ marginTop: 10 }}>
-                <DemandBar pct={56} label="IMAX seats remaining" color="teal" />
-              </div>
-              <div className="notif-bar" style={{ marginTop: 14 }}>
-                <span>🔔</span>
-                <span style={{ fontSize: 12 }}>Set a booking alert for this movie</span>
-                <button className="btn btn-primary btn-sm" style={{ marginLeft: 'auto', flexShrink: 0 }}>Alert me</button>
-              </div>
+              <p className="eyebrow" style={{ marginBottom: 10 }}>Before you book</p>
+              <p style={{ fontSize: 14, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+                Standard, premium, and recliner seats are priced separately. A convenience fee and GST are added at checkout. Seats stay held for 3 minutes.
+              </p>
+              <p style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 12 }}>
+                {nearbyTheatres.length} theatre{nearbyTheatres.length === 1 ? '' : 's'} playing this film nearby.
+              </p>
             </div>
 
             <div style={{ background: 'var(--surface-02)', border: '1px solid var(--border-subtle)', borderRadius: 14, padding: 18 }}>
               <p className="eyebrow" style={{ marginBottom: 12 }}>Top Theatres Nearby</p>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                {[
-                  { id: 1, name: 'PVR Orion IMAX', city: 'Bengaluru', address: 'Rajajinagar', supported_formats: ['IMAX', 'Dolby'], base_price: 560, score: 96, rank: 1 },
-                  { id: 2, name: 'INOX Vega City', city: 'Bengaluru', address: 'Bannerghatta Rd', supported_formats: ['4DX', '3D'], base_price: 420, score: 91, rank: 2 },
-                  { id: 3, name: 'Cinepolis Nexus', city: 'Bengaluru', address: 'Whitefield', supported_formats: ['2D', 'Dolby'], base_price: 320, score: 86, rank: 3 },
-                ].map(t => (
-                  <TheatreCard key={t.id} theatre={t} onClick={() => {}} />
+                {nearbyTheatres.length === 0 && (
+                  <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>Theatres appear here once showtimes load.</p>
+                )}
+                {nearbyTheatres.map((st, index) => (
+                  <TheatreCard
+                    key={st.theatre_id || st.theatre_name}
+                    theatre={{
+                      id: st.theatre_id || index,
+                      name: st.theatre_name || 'Theatre',
+                      city: st.city || '',
+                      address: st.screen_name || '',
+                      supported_formats: [st.format],
+                      base_price: st.base_price,
+                      rank: index + 1,
+                    }}
+                  />
                 ))}
               </div>
             </div>

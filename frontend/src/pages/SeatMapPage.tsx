@@ -10,21 +10,6 @@ const SESSION_KEY = typeof window !== 'undefined' && window.crypto?.randomUUID
   ? window.crypto.randomUUID()
   : Math.random().toString(36).slice(2)
 
-function buildFallbackSeats(): SeatData[] {
-  const rows = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J']
-  const seats: SeatData[] = []
-  rows.forEach((row, ri) => {
-    for (let n = 1; n <= 14; n++) {
-      const roll = Math.random()
-      const status: SeatData['status'] = roll > 0.78 ? 'booked' : roll > 0.72 ? 'held' : 'available'
-      const type: SeatData['type'] = ri >= 7 ? 'recliner' : n <= 2 || n >= 13 ? 'wheelchair' : 'standard'
-      const isAiPick = status === 'available' && ri === 4 && n >= 5 && n <= 9
-      seats.push({ id: `${row}${n}`, row, number: n, type, status, price: type === 'recliner' ? 620 : 360, isAiPick })
-    }
-  })
-  return seats
-}
-
 export default function SeatMapPage() {
   const { showtimeId } = useParams<{ showtimeId: string }>()
   const navigate = useNavigate()
@@ -36,6 +21,7 @@ export default function SeatMapPage() {
   const [loadingHold, setLoadingHold] = useState(false)
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null)
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [liveUpdate, setLiveUpdate] = useState<string | null>(null)
   const wsRef = useRef<WebSocket | null>(null)
 
@@ -48,17 +34,16 @@ export default function SeatMapPage() {
         id: s.id,
         row: s.id[0],
         number: parseInt(s.id.slice(1)),
-        type: 'standard',
-        status: s.status === 'BOOKED' ? 'booked' : s.status === 'HELD' ? 'held' : 'available',
-        price: s.price ?? 360,
+        type: ((s.type || 'STANDARD') as string).toLowerCase() as SeatData['type'],
+        status: s.status === 'BOOKED' ? 'booked' : s.status === 'HELD' ? 'held' : s.status === 'HELD_BY_YOU' ? 'held_by_you' : 'available',
+        price: s.price ?? 0,
         isAiPick: (r.data.suggested as string[])?.includes(s.id),
       }))
       setSeats(flat)
       setSelectedSeats(r.data.suggested || [])
-    }).catch(() => {
-      setSeats(buildFallbackSeats())
-      const aiRows = buildFallbackSeats().filter(s => s.isAiPick).map(s => s.id)
-      setSelectedSeats(aiRows.slice(0, 2))
+    }).catch((e) => {
+      setLoadError(e?.response?.data?.detail || 'Seat map could not be loaded. Check that the API is running.')
+      setSeats([])
     }).finally(() => setLoading(false))
 
     api.get(`/showtimes/${showtimeId}`).then(r => setShowtime(r.data)).catch(() => {})
@@ -120,6 +105,7 @@ export default function SeatMapPage() {
           holdToken: holdRes.data.hold_token,
           expiresAt: holdRes.data.expires_at.endsWith('Z') ? holdRes.data.expires_at : holdRes.data.expires_at + 'Z',
           total: pRes.data.total,
+          quote: pRes.data,
           showtime,
           sessionKey: SESSION_KEY,
         },
@@ -150,10 +136,10 @@ export default function SeatMapPage() {
           <div>
             <p className="eyebrow">Select Seats</p>
             <h1 style={{ fontSize: 28, fontWeight: 800, fontFamily: "'Space Grotesk',sans-serif", marginTop: 4 }}>
-              {(showtime as any)?.movie_title || 'Coolie'}
+              {(showtime as any)?.movie_title || 'Select your seats'}
             </h1>
             <p style={{ fontSize: 14, color: 'var(--text-secondary)', marginTop: 4 }}>
-              {(showtime as any)?.theatre_name || 'PVR Orion'} · {(showtime as any)?.screen_name || 'Screen 1'} ·{' '}
+              {(showtime as any)?.theatre_name || 'Theatre'} · {(showtime as any)?.screen_name || 'Screen'} ·{' '}
               {showtime?.start_time
                 ? new Date((showtime as any).start_time).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
                 : 'Today'}
@@ -193,7 +179,11 @@ export default function SeatMapPage() {
         {/* AI recommendation strip */}
         <div className="notif-bar" style={{ marginBottom: 20 }}>
           <span>🤖</span>
-          <span style={{ fontSize: 13 }}>AI highlighted best center seats (E5–E9). Grouped for 2, 62% screen distance, optimal viewing angle.</span>
+          <span style={{ fontSize: 13 }}>
+            {selectedSeats.length
+              ? `Suggested together: ${selectedSeats.join(', ')}. You can change them before holding.`
+              : 'Pick seats that sit together. Recliners are the back rows.'}
+          </span>
         </div>
 
         {/* Seat map */}
@@ -207,6 +197,8 @@ export default function SeatMapPage() {
         }}>
           {loading ? (
             <div style={{ textAlign: 'center', padding: 60, color: 'var(--text-muted)' }}>Loading seat map…</div>
+          ) : loadError ? (
+            <div style={{ textAlign: 'center', padding: 48, color: 'var(--text-secondary)' }}>{loadError}</div>
           ) : (
             <SeatMap seats={seats} selectedSeats={selectedSeats} onToggle={toggleSeat} />
           )}
@@ -215,10 +207,10 @@ export default function SeatMapPage() {
         {/* Seat type legend pricing */}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px,1fr))', gap: 10, marginBottom: 20 }}>
           {[
-            { type: 'Standard', price: 360, color: '#8FD6C8' },
-            { type: 'Recliner', price: 620, color: '#F5A623' },
-            { type: 'Wheelchair', price: 240, color: '#22C55E' },
-          ].map(t => (
+            { type: 'Standard', price: seats.find(s => s.type === 'standard')?.price, color: '#8FD6C8' },
+            { type: 'Premium', price: seats.find(s => s.type === 'premium')?.price, color: '#F5A623' },
+            { type: 'Recliner', price: seats.find(s => s.type === 'recliner')?.price, color: '#A855F7' },
+          ].filter(t => t.price).map(t => (
             <div key={t.type} style={{
               background: 'var(--surface-02)', border: '1px solid var(--border-subtle)',
               borderRadius: 10, padding: '10px 14px',

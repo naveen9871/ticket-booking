@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from sqlmodel import Session, select
 
 from app.db import get_session
@@ -14,4 +14,7 @@ def list_movies(session: Session = Depends(get_session)):
 
 @router.get("/{movie_id}")
 def get_movie(movie_id: int, session: Session = Depends(get_session)):
-    return session.exec(select(Movie).where(Movie.id == movie_id)).first()
+    movie = session.exec(select(Movie).where(Movie.id == movie_id)).first()
+    if not movie:
+        raise HTTPException(status_code=404, detail="Movie not found")
+    return movie

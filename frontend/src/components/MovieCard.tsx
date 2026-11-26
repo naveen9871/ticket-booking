@@ -1,5 +1,4 @@
 import { useNavigate } from 'react-router-dom'
-import { DemandBar } from './DemandBar'
 
 export interface MovieCardData {
   id: number | string
@@ -20,7 +19,6 @@ interface Props {
 
 export function MovieCard({ movie, compact = false }: Props) {
   const navigate = useNavigate()
-  const demand = movie.demand ?? Math.floor(60 + Math.random() * 38)
 
   return (
     <div
@@ -59,11 +57,12 @@ export function MovieCard({ movie, compact = false }: Props) {
           <span style={{ marginLeft: 6, fontSize: 10, color: 'rgba(237,244,242,0.5)' }}>{movie.language}</span>
         </div>
 
-        <h3 style={{ fontSize: compact ? 13 : 15, fontWeight: 700, lineHeight: 1.2, marginBottom: 6, color: '#EDF4F2' }}>
+        <h3 style={{ fontSize: compact ? 13 : 15, fontWeight: 700, lineHeight: 1.2, marginBottom: 4, color: '#EDF4F2' }}>
           {movie.title}
         </h3>
-
-        <DemandBar pct={demand} />
+        <div style={{ fontSize: 11, color: 'rgba(237,244,242,0.65)' }}>
+          {movie.language}{movie.duration_mins ? ` · ${movie.duration_mins} min` : ''}
+        </div>
       </div>
     </div>
   )

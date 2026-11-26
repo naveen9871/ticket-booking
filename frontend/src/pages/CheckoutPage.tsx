@@ -12,6 +12,12 @@ interface LocationState {
   total: number
   showtime: Record<string, unknown>
   sessionKey: string
+  quote?: {
+    subtotal?: number
+    convenience_fee?: number
+    gst?: number
+    total?: number
+  }
 }
 
 declare global {
@@ -38,6 +44,13 @@ export default function CheckoutPage() {
   const [loading, setLoading] = useState(false)
   const [secondsLeft, setSecondsLeft] = useState<number>(600)
   const [paymentStatus, setPaymentStatus] = useState<'idle' | 'processing' | 'success' | 'failed'>('idle')
+  const [payMode, setPayMode] = useState<'demo' | 'razorpay'>('demo')
+
+  useEffect(() => {
+    api.get('/payments/config').then(r => {
+      if (r.data?.mode === 'razorpay') setPayMode('razorpay')
+    }).catch(() => setPayMode('demo'))
+  }, [])
 
   useEffect(() => {
     if (!state) { navigate('/'); return }
@@ -56,29 +69,46 @@ export default function CheckoutPage() {
   const seconds = secondsLeft % 60
   const isExpired = secondsLeft === 0
 
-  const handleRazorpay = async () => {
-    if (!isLoggedIn) { navigate('/login', { state: { from: '/checkout' } }); return }
+  const handlePay = async () => {
+    if (!isLoggedIn) {
+      navigate('/login', { state: { from: { pathname: '/checkout', state } } })
+      return
+    }
     if (isExpired) { alert('Hold expired. Please go back and select seats again.'); return }
 
     setLoading(true)
     setPaymentStatus('processing')
 
-    const loaded = await loadRazorpayScript()
-    if (!loaded) {
-      alert('Razorpay failed to load. Check your internet connection.')
-      setLoading(false)
-      setPaymentStatus('idle')
-      return
-    }
-
     try {
       const orderRes = await api.post('/payments/create-order', {
-        showtime_id: state.showtimeId,
+        showtime_id: Number(state.showtimeId),
         seats: state.seats,
         hold_token: state.holdToken,
         session_key: state.sessionKey,
       })
       const order = orderRes.data
+
+      if (order.mode === 'demo') {
+        const verifyRes = await api.post('/payments/demo-confirm', {
+          order_id: order.order_id,
+          showtime_id: Number(state.showtimeId),
+          seats: state.seats,
+          hold_token: state.holdToken,
+          session_key: state.sessionKey,
+        })
+        setPaymentStatus('success')
+        setLoading(false)
+        navigate(`/ticket/${verifyRes.data.booking_id}`)
+        return
+      }
+
+      const loaded = await loadRazorpayScript()
+      if (!loaded) {
+        alert('Razorpay failed to load. Check your internet connection.')
+        setLoading(false)
+        setPaymentStatus('idle')
+        return
+      }
 
       const options = {
         key: order.key_id,
@@ -88,9 +118,9 @@ export default function CheckoutPage() {
         description: order.description,
         order_id: order.order_id,
         prefill: {
-          name: (user as any)?.full_name || '',
-          email: (user as any)?.email || '',
-          contact: (user as any)?.phone || '',
+          name: user?.full_name || '',
+          email: user?.email || '',
+          contact: user?.phone || '',
         },
         theme: { color: '#F5A623' },
         modal: {
@@ -109,7 +139,7 @@ export default function CheckoutPage() {
               razorpay_order_id: response.razorpay_order_id,
               razorpay_payment_id: response.razorpay_payment_id,
               razorpay_signature: response.razorpay_signature,
-              showtime_id: state.showtimeId,
+              showtime_id: Number(state.showtimeId),
               seats: state.seats,
               hold_token: state.holdToken,
               session_key: state.sessionKey,
@@ -191,6 +221,9 @@ export default function CheckoutPage() {
               ? new Date((state.showtime as any).start_time).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
               : '—'],
             ['Seats', state.seats.join(', ')],
+            ['Tickets', state.quote?.subtotal != null ? `₹${state.quote.subtotal}` : '—'],
+            ['Convenience fee', state.quote?.convenience_fee != null ? `₹${state.quote.convenience_fee}` : '₹35 / seat'],
+            ['GST on fee', state.quote?.gst != null ? `₹${state.quote.gst}` : '—'],
           ].map(([k, v]) => (
             <div key={k} style={{ display: 'flex', justifyContent: 'space-between', padding: '9px 0', borderBottom: '1px solid var(--border-subtle)', fontSize: 14 }}>
               <span style={{ color: 'var(--text-secondary)' }}>{k}</span>
@@ -200,7 +233,7 @@ export default function CheckoutPage() {
           <div style={{ display: 'flex', justifyContent: 'space-between', padding: '14px 0 0', fontSize: 18 }}>
             <span style={{ fontWeight: 700 }}>Total</span>
             <span style={{ fontWeight: 800, color: '#F5A623', fontSize: 24, fontFamily: "'Space Grotesk',sans-serif" }}>
-              ₹{state.total || (state.seats.length * 360)}
+            ₹{state.quote?.total ?? state.total}
             </span>
           </div>
         </motion.div>
@@ -218,9 +251,13 @@ export default function CheckoutPage() {
         }}>
           <span style={{ fontSize: 24 }}>🔒</span>
           <div>
-            <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-secondary)' }}>Secure Payment via Razorpay</div>
+            <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-secondary)' }}>
+              {payMode === 'demo' ? 'Demo checkout' : 'Secure payment via Razorpay'}
+            </div>
             <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
-              Supports UPI · Cards · Net Banking · Wallets · EMI · Pay Later
+              {payMode === 'demo'
+                ? 'No card is charged. Confirming issues a real ticket in this environment.'
+                : 'Supports UPI, cards, net banking, and wallets.'}
             </div>
           </div>
         </div>
@@ -236,7 +273,7 @@ export default function CheckoutPage() {
           <div className="notif-bar" style={{ marginBottom: 16 }}>
             <span>🔑</span>
             <span>Login required to confirm booking</span>
-            <button className="btn btn-primary btn-sm" style={{ marginLeft: 'auto' }} onClick={() => navigate('/login')}>Login</button>
+            <button className="btn btn-primary btn-sm" style={{ marginLeft: 'auto' }} onClick={() => navigate('/login', { state: { from: { pathname: '/checkout', state } } })}>Login</button>
           </div>
         )}
 
@@ -245,18 +282,22 @@ export default function CheckoutPage() {
           whileTap={{ scale: 0.99 }}
           className="btn btn-primary btn-lg"
           style={{ width: '100%', justifyContent: 'center', fontSize: 16 }}
-          onClick={handleRazorpay}
+          onClick={handlePay}
           disabled={loading || isExpired || !isLoggedIn}
         >
           {loading
-            ? '⏳ Opening payment…'
+            ? 'Confirming…'
             : isExpired
             ? 'Hold expired — go back'
-            : `Pay ₹${state.total || state.seats.length * 360} via Razorpay →`}
+            : payMode === 'demo'
+            ? `Confirm booking · ₹${state.quote?.total ?? state.total}`
+            : `Pay ₹${state.quote?.total ?? state.total} via Razorpay`}
         </motion.button>
 
         <p style={{ textAlign: 'center', fontSize: 12, color: 'var(--text-muted)', marginTop: 12 }}>
-          🔒 256-bit SSL · PCI-DSS compliant · Powered by Razorpay
+          {payMode === 'demo'
+            ? 'Demo mode confirms the seat hold without a payment gateway.'
+            : 'Payments are verified with Razorpay before the ticket is issued.'}
         </p>
       </div>
     </div>

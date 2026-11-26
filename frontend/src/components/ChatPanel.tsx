@@ -5,10 +5,10 @@ import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth'
 
 const STARTERS = [
-  'Find 4 seats for Coolie near Whitefield',
-  'Show Dolby Atmos options under ₹500 tonight',
-  'Alert me when Pushpa 3 bookings open',
-  'Recommend theatres based on my history',
+  '2 seats for Coolie in Bengaluru tonight',
+  'IMAX shows for RRR under ₹500',
+  'What is playing in Chennai this evening?',
+  'Hold centre seats for Jawan tomorrow',
 ]
 
 const createSessionKey = () =>

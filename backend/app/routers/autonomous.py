@@ -2,13 +2,13 @@ from __future__ import annotations
 
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
-from sqlmodel import Session
+from sqlmodel import Session, select
 
 from app.core.deps import get_current_user, get_optional_user
 from app.db import get_session
-from app.models import User
+from app.models import AgentSession, Booking, SeatHold, Theatre, TheatreProfile, User
 from app.services.cancellation_sniper import (
     cancel_snipe_watch,
     create_snipe_watch,
@@ -201,8 +201,36 @@ def run_release_watch_cycle(session: Session = Depends(get_session)):
 
 
 @router.get("/ops/dashboard")
-def ops_dashboard(session: Session = Depends(get_session)):
+def ops_dashboard(session: Session = Depends(get_session), user: User = Depends(get_current_user)):
+    if not user.is_admin:
+        raise HTTPException(status_code=403, detail="Admin access required")
+
+    bookings = session.exec(select(Booking)).all()
+    confirmed = [booking for booking in bookings if booking.status == "CONFIRMED"]
+    holds = session.exec(select(SeatHold).where(SeatHold.status == "ACTIVE")).all()
+    theatres = session.exec(select(Theatre)).all()
+    agent_sessions = session.exec(select(AgentSession)).all()
+    pending_profiles = session.exec(
+        select(TheatreProfile).where(TheatreProfile.approval_status == "PENDING")
+    ).all()
+    pending = []
+    for profile in pending_profiles:
+        theatre = session.exec(select(Theatre).where(Theatre.id == profile.theatre_id)).first()
+        if theatre:
+            pending.append({
+                "id": theatre.id,
+                "name": theatre.name,
+                "city": theatre.city,
+                "applied": profile.created_at.isoformat(),
+            })
+
     return {
+        "total_bookings": len(confirmed),
+        "active_theatres": len(theatres),
+        "revenue_inr": round(sum(booking.total_price for booking in confirmed), 2),
+        "active_holds": len(holds),
+        "agent_sessions": len(agent_sessions),
+        "pending_theatres": pending,
         "demand": booking_demand_snapshot(session),
         "providers": provider_registry.list_codes(),
         "queues": {

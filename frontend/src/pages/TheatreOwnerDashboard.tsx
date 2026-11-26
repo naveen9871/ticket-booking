@@ -3,26 +3,32 @@ import { motion } from 'framer-motion'
 import { BarChart, Bar, ResponsiveContainer, XAxis, Tooltip } from 'recharts'
 import api from '../api'
 
-const MOCK_SCREENS = [
-  { id: 1, name: 'Screen 1 – IMAX', capacity: 280, format: 'IMAX', status: 'Active' },
-  { id: 2, name: 'Screen 2 – Dolby', capacity: 220, format: 'Dolby Atmos', status: 'Active' },
-  { id: 3, name: 'Screen 3 – Standard', capacity: 180, format: '2D', status: 'Maintenance' },
-]
-
-const OCCUPANCY_DATA = [
-  { day: 'Mon', pct: 62 }, { day: 'Tue', pct: 74 }, { day: 'Wed', pct: 58 },
-  { day: 'Thu', pct: 81 }, { day: 'Fri', pct: 94 }, { day: 'Sat', pct: 99 }, { day: 'Sun', pct: 96 },
-]
-
-const UPCOMING_SHOWS = [
-  { id: 1, movie: 'Coolie', time: 'Today 7:30 PM', format: 'IMAX', seats_sold: 245, capacity: 280, revenue: 137200 },
-  { id: 2, movie: 'Pushpa 3', time: 'Today 10:00 PM', format: 'Dolby', seats_sold: 189, capacity: 220, revenue: 90720 },
-  { id: 3, movie: 'Coolie', time: 'Tomorrow 12:00 PM', format: 'IMAX', seats_sold: 56, capacity: 280, revenue: 31360 },
-  { id: 4, movie: 'KGF 3', time: 'Tomorrow 3:30 PM', format: '2D', seats_sold: 120, capacity: 180, revenue: 43200 },
-]
-
 export default function TheatreOwnerDashboard() {
   const [activeTab, setActiveTab] = useState<'overview' | 'shows' | 'pricing' | 'screens'>('overview')
+  const [data, setData] = useState<any>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    api.get('/owner/dashboard')
+      .then(r => setData(r.data))
+      .catch(e => setError(e?.response?.data?.detail || 'Could not load this theatre.'))
+  }, [])
+
+  const occupancy = data?.occupancy_week || []
+  const screens = (data?.screens || []).map((s: any) => ({ ...s, format: s.name, status: s.status || 'Active' }))
+  const shows = (data?.shows || []).map((s: any) => ({
+    id: s.id,
+    movie: s.movie,
+    time: s.start_time ? new Date(s.start_time).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '',
+    format: s.format,
+    screen_name: s.screen_name,
+    seats_sold: s.seats_sold,
+    capacity: s.capacity || 1,
+    revenue: s.revenue,
+    base_price: s.base_price,
+  }))
+  const stats = data?.stats || { revenue_today: 0, seats_sold_today: 0, occupancy: 0, active_shows: 0 }
+  const theatre = data?.theatre
 
   const TABS = [
     { id: 'overview', label: '📊 Overview' },
@@ -39,20 +45,20 @@ export default function TheatreOwnerDashboard() {
         <div style={{ marginBottom: 24 }}>
           <p className="eyebrow">Theatre Owner</p>
           <h1 style={{ fontSize: 30, fontWeight: 800, fontFamily: "'Space Grotesk',sans-serif", marginTop: 4 }}>
-            PVR Orion IMAX — Bengaluru
+            {theatre ? `${theatre.name} — ${theatre.city}` : 'Theatre dashboard'}
           </h1>
           <p style={{ color: 'var(--text-secondary)', fontSize: 14, marginTop: 6 }}>
-            Rajajinagar · 3 screens · Approved ✓
+            {error || (theatre ? `${theatre.address} · ${theatre.screen_count} screens · ${theatre.approval_status}` : 'Loading your theatre…')}
           </p>
         </div>
 
         {/* Quick stats */}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(160px,1fr))', gap: 12, marginBottom: 24 }}>
           {[
-            { label: "Today's Revenue", value: '₹2,27,920', delta: '+8.2%', color: '#F5A623' },
-            { label: 'Seats Sold Today', value: '610', delta: '+14.1%', color: '#8FD6C8' },
-            { label: 'Occupancy Rate', value: '86%', delta: '+3%', color: '#22C55E' },
-            { label: 'Active Shows', value: '4', delta: '0', color: '#A855F7' },
+            { label: "Today's Revenue", value: `₹${Number(stats.revenue_today).toLocaleString('en-IN')}`, color: '#F5A623' },
+            { label: 'Seats Sold Today', value: String(stats.seats_sold_today), color: '#8FD6C8' },
+            { label: 'Occupancy Rate', value: `${stats.occupancy}%`, color: '#22C55E' },
+            { label: 'Shows Today', value: String(stats.active_shows), color: '#A855F7' },
           ].map((s, i) => (
             <motion.div
               key={s.label}
@@ -63,7 +69,6 @@ export default function TheatreOwnerDashboard() {
             >
               <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 8 }}>{s.label}</div>
               <div className="stat-value" style={{ color: s.color, fontSize: 28 }}>{s.value}</div>
-              <div className="stat-delta up" style={{ marginTop: 4 }}>↑ {s.delta} vs yesterday</div>
             </motion.div>
           ))}
         </div>
@@ -93,7 +98,7 @@ export default function TheatreOwnerDashboard() {
               <p className="eyebrow" style={{ marginBottom: 4 }}>This Week's Occupancy</p>
               <h3 style={{ fontSize: 20, marginBottom: 16 }}>Daily seat fill rate</h3>
               <ResponsiveContainer width="100%" height={180}>
-                <BarChart data={OCCUPANCY_DATA} barSize={28}>
+                <BarChart data={occupancy} barSize={28}>
                   <XAxis dataKey="day" tick={{ fontSize: 11, fill: 'rgba(237,244,242,0.5)' }} axisLine={false} tickLine={false} />
                   <Tooltip contentStyle={{ background: '#141C28', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 8, fontSize: 12 }} formatter={(v: any) => [`${v}%`, 'Occupancy']} />
                   <Bar dataKey="pct" fill="#F5A623" radius={[5,5,0,0]} />
@@ -106,13 +111,13 @@ export default function TheatreOwnerDashboard() {
               <p className="eyebrow" style={{ marginBottom: 4 }}>Revenue Breakdown</p>
               <h3 style={{ fontSize: 20, marginBottom: 16 }}>Today's shows</h3>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                {UPCOMING_SHOWS.filter(s => s.time.startsWith('Today')).map(s => (
+                {shows.slice(0, 4).map(s => (
                   <div key={s.id} style={{
                     background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.07)',
                     borderRadius: 10, padding: '10px 14px',
                   }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
-                      <span style={{ fontWeight: 600, fontSize: 13 }}>{s.movie} · {s.time.replace('Today ', '')}</span>
+                      <span style={{ fontWeight: 600, fontSize: 13 }}>{s.movie}</span>
                       <span className="pill pill-teal" style={{ fontSize: 9 }}>{s.format}</span>
                     </div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: 'var(--text-muted)' }}>
@@ -136,14 +141,14 @@ export default function TheatreOwnerDashboard() {
                 <p className="eyebrow">Show Manager</p>
                 <h3 style={{ fontSize: 20, marginTop: 4 }}>All scheduled shows</h3>
               </div>
-              <button className="btn btn-primary btn-sm">+ Add Show</button>
+              <button className="btn btn-ghost btn-sm" disabled title="Schedule shows from the admin catalog">Scheduled</button>
             </div>
             <table className="data-table">
               <thead>
-                <tr><th>Movie</th><th>Date / Time</th><th>Format</th><th>Occupancy</th><th>Revenue</th><th>Actions</th></tr>
+                <tr><th>Movie</th><th>Date / Time</th><th>Format</th><th>Occupancy</th><th>Revenue</th><th>Screen</th></tr>
               </thead>
               <tbody>
-                {UPCOMING_SHOWS.map(s => (
+                {shows.map(s => (
                   <tr key={s.id}>
                     <td style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{s.movie}</td>
                     <td>{s.time}</td>
@@ -154,12 +159,7 @@ export default function TheatreOwnerDashboard() {
                       </span>
                     </td>
                     <td style={{ color: '#22C55E', fontWeight: 600 }}>₹{s.revenue.toLocaleString()}</td>
-                    <td>
-                      <div style={{ display: 'flex', gap: 6 }}>
-                        <button className="btn btn-ghost btn-sm">Edit</button>
-                        <button className="btn btn-danger btn-sm">Cancel</button>
-                      </div>
-                    </td>
+                    <td>{s.screen_name || '—'}</td>
                   </tr>
                 ))}
               </tbody>
@@ -169,7 +169,7 @@ export default function TheatreOwnerDashboard() {
 
         {activeTab === 'screens' && (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(280px,1fr))', gap: 14 }}>
-            {MOCK_SCREENS.map(sc => (
+            {screens.map(sc => (
               <div key={sc.id} style={{ background: 'var(--surface-02)', border: '1px solid var(--border-subtle)', borderRadius: 14, padding: 20 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 12 }}>
                   <h3 style={{ fontSize: 16, fontWeight: 700 }}>{sc.name}</h3>
@@ -204,30 +204,16 @@ export default function TheatreOwnerDashboard() {
           <div style={{ background: 'var(--surface-02)', border: '1px solid var(--border-subtle)', borderRadius: 14, padding: 20 }}>
             <div className="section-head" style={{ marginBottom: 20 }}>
               <div>
-                <p className="eyebrow">Pricing Config</p>
-                <h3 style={{ fontSize: 20, marginTop: 4 }}>Seat tier pricing</h3>
+                <p className="eyebrow">Pricing</p>
+                <h3 style={{ fontSize: 20, marginTop: 4 }}>Base price on each show</h3>
               </div>
-              <button className="btn btn-primary btn-sm">Save Changes</button>
             </div>
-            <div style={{ display: 'grid', gap: 14 }}>
-              {[
-                { tier: 'Standard', base: 360, weekend: 420, peak: 480 },
-                { tier: 'Premium', base: 480, weekend: 560, peak: 640 },
-                { tier: 'Recliner', base: 620, weekend: 720, peak: 840 },
-              ].map(t => (
-                <div key={t.tier} style={{
-                  display: 'grid', gridTemplateColumns: '140px 1fr 1fr 1fr',
-                  gap: 14, alignItems: 'center',
-                  background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.07)',
-                  borderRadius: 10, padding: 14,
-                }}>
-                  <span style={{ fontWeight: 700, fontSize: 14 }}>{t.tier}</span>
-                  {[['Base', t.base], ['Weekend', t.weekend], ['Peak/Surge', t.peak]].map(([label, val]) => (
-                    <div key={label}>
-                      <label className="input-label" style={{ marginBottom: 4 }}>{label}</label>
-                      <input className="input" defaultValue={String(val)} style={{ padding: '8px 10px' }} />
-                    </div>
-                  ))}
+            <div style={{ display: 'grid', gap: 10 }}>
+              {shows.length === 0 && <p style={{ color: 'var(--text-muted)' }}>No upcoming shows.</p>}
+              {shows.slice(0, 12).map(s => (
+                <div key={s.id} style={{ display: 'flex', justifyContent: 'space-between', padding: '12px 14px', borderRadius: 10, background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.07)' }}>
+                  <span style={{ fontWeight: 600 }}>{s.movie} · {s.format}</span>
+                  <span style={{ color: '#F5A623', fontWeight: 700 }}>₹{s.base_price}</span>
                 </div>
               ))}
             </div>

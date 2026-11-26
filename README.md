@@ -34,15 +34,26 @@ The AI concierge can monitor, compare, recommend, and prepare a booking plan. It
 
 ## Local Development
 
+Python 3.11 or newer is required. macOS system Python 3.9 cannot run this app.
+
 Backend:
 
 ```bash
 cd backend
+python3.11 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env
-uvicorn app.main:app --reload
+uvicorn app.main:app --reload --port 8001
 ```
+
+The API seeds a demo catalog on startup. Sign in with:
+
+- `user@ticketly.demo` / `demo123`
+- `admin@ticketly.demo` / `admin123`
+- `owner@ticketly.demo` / `owner123`
+
+Checkout confirms a real ticket without charging a card until `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` are set. Set `PAYMENT_MODE=razorpay` to require the live gateway.
 
 Frontend:
 

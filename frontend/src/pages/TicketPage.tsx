@@ -9,21 +9,11 @@ export default function TicketPage() {
   const navigate = useNavigate()
   const [ticket, setTicket] = useState<any>(null)
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    api.get(`/bookings/${bookingId}/ticket`).then(r => setTicket(r.data)).catch(() => {
-      // Fallback demo ticket
-      setTicket({
-        ticket: {
-          movie: 'Coolie',
-          theatre: 'PVR Orion IMAX',
-          city: 'Bengaluru',
-          screen: 'Screen 1',
-          start_time: new Date(Date.now() + 3600000).toISOString(),
-          seats: 'E5, E6',
-          booking_id: bookingId,
-        }
-      })
+    api.get(`/bookings/${bookingId}/ticket`).then(r => setTicket(r.data)).catch((e) => {
+      setError(e?.response?.data?.detail || 'This ticket could not be loaded.')
     }).finally(() => setLoading(false))
   }, [bookingId])
 
@@ -32,6 +22,15 @@ export default function TicketPage() {
       <div style={{ textAlign: 'center' }}>
         <div style={{ width: 40, height: 40, border: '3px solid var(--brand-teal)', borderTopColor: 'transparent', borderRadius: '50%', animation: 'spin-slow 1s linear infinite', margin: '0 auto 12px' }} />
         <p style={{ color: 'var(--text-muted)' }}>Loading your ticket…</p>
+      </div>
+    </div>
+  )
+
+  if (!ticket) return (
+    <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', background: 'var(--surface-base)', padding: 24 }}>
+      <div style={{ textAlign: 'center' }}>
+        <p style={{ fontSize: 18, marginBottom: 12 }}>{error || 'Ticket not found.'}</p>
+        <button className="btn btn-primary" onClick={() => navigate('/my-bookings')}>My bookings</button>
       </div>
     </div>
   )

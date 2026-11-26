@@ -9,18 +9,13 @@ const BOOKING_TREND = [
   { t: '6pm', v: 3200 }, { t: '8pm', v: 2800 }, { t: '10pm', v: 1400 },
 ]
 
-const PENDING_THEATRES = [
-  { id: 1, name: 'Galaxy Cinemas', city: 'Mysore', owner: 'Suresh R.', applied: '2 days ago' },
-  { id: 2, name: 'Dream Screens', city: 'Hubli', owner: 'Priya M.', applied: '5 hours ago' },
-  { id: 3, name: 'Royal IMAX', city: 'Mangalore', owner: 'Kiran D.', applied: '1 day ago' },
-]
-
 export default function AdminDashboard() {
   const [stats, setStats] = useState<Record<string, unknown> | null>(null)
   const [auditLog, setAuditLog] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
 
-  useEffect(() => {
+  const load = () => {
+    setLoading(true)
     Promise.allSettled([
       api.get('/autonomous/ops/dashboard'),
       api.get('/admin/audit-log'),
@@ -28,15 +23,22 @@ export default function AdminDashboard() {
       if (statsRes.status === 'fulfilled') setStats(statsRes.value.data)
       if (auditRes.status === 'fulfilled') setAuditLog(auditRes.value.data?.logs || [])
     }).finally(() => setLoading(false))
-  }, [])
+  }
+
+  useEffect(() => { load() }, [])
+
+  const decideTheatre = async (id: number, status: 'APPROVED' | 'REJECTED') => {
+    await api.post(`/admin/theatres/${id}/approval`, { status })
+    load()
+  }
 
   const STAT_CARDS = [
-    { label: 'Total Bookings', value: (stats as any)?.total_bookings ?? 14328, delta: '+12.4%', up: true, color: '#F5A623' },
-    { label: 'Active Theatres', value: (stats as any)?.active_theatres ?? 89, delta: '+3', up: true, color: '#8FD6C8' },
-    { label: 'Revenue (₹)', value: `${((stats as any)?.revenue_inr ?? 4820000).toLocaleString('en-IN')}`, delta: '+18.6%', up: true, color: '#22C55E' },
-    { label: 'Seat Holds Active', value: (stats as any)?.active_holds ?? 412, delta: '-5.1%', up: false, color: '#F97316' },
-    { label: 'Agent Sessions', value: (stats as any)?.agent_sessions ?? 2891, delta: '+34.2%', up: true, color: '#A855F7' },
-    { label: 'Retry Success Rate', value: '73%', delta: '+2.1%', up: true, color: '#22C55E' },
+    { label: 'Confirmed Bookings', value: stats ? (stats as any).total_bookings ?? 0 : '—', color: '#F5A623' },
+    { label: 'Theatres', value: stats ? (stats as any).active_theatres ?? 0 : '—', color: '#8FD6C8' },
+    { label: 'Revenue (₹)', value: stats ? Number((stats as any).revenue_inr ?? 0).toLocaleString('en-IN') : '—', color: '#22C55E' },
+    { label: 'Active Seat Holds', value: stats ? (stats as any).active_holds ?? 0 : '—', color: '#F97316' },
+    { label: 'Agent Sessions', value: stats ? (stats as any).agent_sessions ?? 0 : '—', color: '#A855F7' },
+    { label: 'Pending Theatres', value: stats ? ((stats as any).pending_theatres?.length ?? 0) : '—', color: '#22C55E' },
   ]
 
   return (
@@ -62,9 +64,7 @@ export default function AdminDashboard() {
             >
               <div style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 10 }}>{s.label}</div>
               <div className="stat-value" style={{ color: s.color }}>{loading ? '—' : s.value}</div>
-              <div className={`stat-delta ${s.up ? 'up' : 'down'}`} style={{ marginTop: 6 }}>
-                {s.up ? '↑' : '↓'} {s.delta} this week
-              </div>
+              <div className="stat-delta up" style={{ marginTop: 6 }}>Live ledger</div>
             </motion.div>
           ))}
         </div>
@@ -74,12 +74,10 @@ export default function AdminDashboard() {
           <div style={{ background: 'var(--surface-02)', border: '1px solid var(--border-subtle)', borderRadius: 14, padding: 20 }}>
             <div className="section-head">
               <div>
-                <p className="eyebrow">Today's Booking Volume</p>
-                <h3 style={{ fontSize: 20, marginTop: 4 }}>Reservation spike tracker</h3>
+                <p className="eyebrow">Booking shape</p>
+                <h3 style={{ fontSize: 20, marginTop: 4 }}>Example daily curve</h3>
               </div>
-              <span className="pill pill-success">
-                <span className="live-dot" style={{ width: 5, height: 5 }} /> Live
-              </span>
+              <span className="pill">Sample</span>
             </div>
             <ResponsiveContainer width="100%" height={180}>
               <AreaChart data={BOOKING_TREND}>
@@ -103,10 +101,13 @@ export default function AdminDashboard() {
                 <p className="eyebrow">Approvals</p>
                 <h3 style={{ fontSize: 20, marginTop: 4 }}>Pending theatres</h3>
               </div>
-              <span className="pill pill-gold">{PENDING_THEATRES.length}</span>
+              <span className="pill pill-gold">{((stats as any)?.pending_theatres || []).length}</span>
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              {PENDING_THEATRES.map(t => (
+              {((stats as any)?.pending_theatres || []).length === 0 && (
+                <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>No theatres are waiting for approval.</p>
+              )}
+              {((stats as any)?.pending_theatres || []).map((t: any) => (
                 <div key={t.id} style={{
                   display: 'flex', alignItems: 'center', justifyContent: 'space-between',
                   background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.07)',
@@ -114,11 +115,11 @@ export default function AdminDashboard() {
                 }}>
                   <div>
                     <div style={{ fontWeight: 600, fontSize: 14 }}>{t.name}</div>
-                    <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>{t.city} · {t.owner} · {t.applied}</div>
+                    <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>{t.city}</div>
                   </div>
                   <div style={{ display: 'flex', gap: 6 }}>
-                    <button className="btn btn-primary btn-sm">✓</button>
-                    <button className="btn btn-danger btn-sm">✗</button>
+                    <button className="btn btn-primary btn-sm" onClick={() => decideTheatre(t.id, 'APPROVED')}>✓</button>
+                    <button className="btn btn-danger btn-sm" onClick={() => decideTheatre(t.id, 'REJECTED')}>✗</button>
                   </div>
                 </div>
               ))}
@@ -141,12 +142,7 @@ export default function AdminDashboard() {
               </tr>
             </thead>
             <tbody>
-              {(auditLog.length > 0 ? auditLog : [
-                { id: 1, created_at: new Date().toISOString(), actor_user_id: 1, action: 'THEATRE_APPROVED', resource_type: 'Theatre', resource_id: '12', metadata_json: '{}' },
-                { id: 2, created_at: new Date(Date.now() - 300000).toISOString(), actor_user_id: 2, action: 'USER_BANNED', resource_type: 'User', resource_id: '45', metadata_json: '{}' },
-                { id: 3, created_at: new Date(Date.now() - 900000).toISOString(), actor_user_id: 1, action: 'PRICE_POLICY_UPDATED', resource_type: 'Policy', resource_id: 'global', metadata_json: '{}' },
-                { id: 4, created_at: new Date(Date.now() - 1800000).toISOString(), actor_user_id: 3, action: 'BOOKING_CANCELLED', resource_type: 'Booking', resource_id: '889', metadata_json: '{}' },
-              ]).slice(0, 8).map((log: any) => (
+              {(auditLog.length > 0 ? auditLog : []).slice(0, 8).map((log: any) => (
                 <tr key={log.id}>
                   <td style={{ fontFamily: 'monospace', fontSize: 11, color: 'var(--text-muted)' }}>
                     {new Date(log.created_at).toLocaleTimeString()}

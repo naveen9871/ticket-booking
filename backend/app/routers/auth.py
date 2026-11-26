@@ -12,7 +12,7 @@ from app.core.config import settings
 from app.core.deps import get_current_user
 from app.core.security import create_access_token, get_password_hash, verify_password
 from app.db import get_session
-from app.models import User
+from app.models import User, UserRole
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -27,6 +27,20 @@ if settings.GOOGLE_CLIENT_ID and settings.GOOGLE_CLIENT_SECRET:
     )
 
 # OTP_STORE removed in favor of User model fields
+
+
+def public_user(user: User, session: Session) -> dict:
+    roles = session.exec(select(UserRole).where(UserRole.user_id == user.id)).all()
+    return {
+        "id": user.id,
+        "email": user.email,
+        "phone": user.phone,
+        "full_name": user.full_name,
+        "is_admin": user.is_admin,
+        "roles": [role.role for role in roles],
+        "genre_preferences": user.genre_preferences,
+        "created_at": user.created_at,
+    }
 
 
 class RegisterRequest(BaseModel):
@@ -50,7 +64,7 @@ def register(req: RegisterRequest, session: Session = Depends(get_session)):
     session.commit()
     session.refresh(user)
     token = create_access_token(str(user.id))
-    return {"access_token": token, "token_type": "bearer", "user": user}
+    return {"access_token": token, "token_type": "bearer", "user": public_user(user, session)}
 
 
 @router.post("/login")
@@ -59,7 +73,7 @@ def login(req: LoginRequest, session: Session = Depends(get_session)):
     if not user or not user.hashed_password or not verify_password(req.password, user.hashed_password):
         raise HTTPException(status_code=401, detail="Invalid credentials")
     token = create_access_token(str(user.id))
-    return {"access_token": token, "token_type": "bearer", "user": user}
+    return {"access_token": token, "token_type": "bearer", "user": public_user(user, session)}
 
 
 @router.post("/otp/start")
@@ -97,7 +111,7 @@ def verify_otp(phone: str, otp: str, session: Session = Depends(get_session)):
     session.commit()
     
     token = create_access_token(str(user.id), timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES or 60))
-    return {"access_token": token, "token_type": "bearer", "user": user}
+    return {"access_token": token, "token_type": "bearer", "user": public_user(user, session)}
 
 
 class GoogleLoginRequest(BaseModel):
@@ -130,7 +144,7 @@ def google_login_spa(req: GoogleLoginRequest, session: Session = Depends(get_ses
         session.refresh(user)
         
     access = create_access_token(str(user.id))
-    return {"access_token": access, "token_type": "bearer", "user": user}
+    return {"access_token": access, "token_type": "bearer", "user": public_user(user, session)}
 
 
 @router.post("/token")
@@ -144,14 +158,6 @@ def oauth2_token(form_data: OAuth2PasswordRequestForm = Depends(), session: Sess
 
 
 @router.get("/me")
-def get_me(user: User = Depends(get_current_user)):
+def get_me(user: User = Depends(get_current_user), session: Session = Depends(get_session)):
     """Return current authenticated user profile."""
-    return {
-        "id": user.id,
-        "email": user.email,
-        "phone": user.phone,
-        "full_name": user.full_name,
-        "is_admin": user.is_admin,
-        "genre_preferences": user.genre_preferences,
-        "created_at": user.created_at,
-    }
+    return public_user(user, session)

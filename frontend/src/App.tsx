@@ -1,4 +1,4 @@
-import { Suspense, useState } from 'react'
+import { Suspense, useEffect, useState } from 'react'
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { NavBar } from './components/NavBar'
 import { useAuth } from './hooks/useAuth'
@@ -40,7 +40,11 @@ function RequireAuth({ children }: { children: React.ReactNode }) {
 }
 
 function AppRoutes() {
-  const [city, setCity] = useState('Bengaluru')
+  const [city, setCity] = useState(() => localStorage.getItem('ticketly_city') || 'Bengaluru')
+
+  useEffect(() => {
+    localStorage.setItem('ticketly_city', city)
+  }, [city])
 
   return (
     <>

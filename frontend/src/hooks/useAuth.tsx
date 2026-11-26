@@ -7,6 +7,7 @@ export interface AuthUser {
   phone: string | null
   full_name: string | null
   is_admin: boolean
+  roles?: string[]
 }
 
 interface AuthContextType {

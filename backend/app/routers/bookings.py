@@ -1,5 +1,4 @@
 import json
-from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
@@ -7,8 +6,10 @@ from sqlmodel import Session, select
 
 from app.core.deps import get_current_user
 from app.db import get_session
-from app.models import Booking, Movie, Notification, Screen, SeatHold, Showtime, Theatre
+from app.models import AuditLog, Booking, Movie, Notification, Screen, Showtime, Theatre
+from app.routers.payments import settle_refund
 from app.services.checkout import persist_booking
+from app.services.seats import release_booking_seats
 from app.services.tickets import build_ticket
 
 router = APIRouter(prefix="/bookings", tags=["bookings"])
@@ -86,30 +87,32 @@ def cancel_booking(booking_id: int, session: Session = Depends(get_session), use
 
     booking.status = "CANCELLED"
     session.add(booking)
+    release_booking_seats(session, booking)
+    refund_status = settle_refund(session, booking)
 
-    # Release any confirmed seat holds tied to this booking
-    holds = session.exec(
-        select(SeatHold).where(
-            SeatHold.showtime_id == booking.showtime_id,
-            SeatHold.user_id == user.id,
-            SeatHold.status == "CONFIRMED",
-        )
-    ).all()
-    for hold in holds:
-        hold.status = "RELEASED"
-        hold.updated_at = datetime.utcnow()
-        session.add(hold)
-
-    # Queue a cancellation notification
     notification = Notification(
         user_id=user.id,
         channel="PUSH",
         title="Booking cancelled",
-        message=f"Your booking #{booking_id} has been cancelled. Refund will be processed per policy.",
+        message=f"Your booking #{booking_id} has been cancelled. Refund status: {refund_status}.",
         status="QUEUED",
-        metadata_json=json.dumps({"booking_id": booking_id}),
+        metadata_json=json.dumps({"booking_id": booking_id, "refund_status": refund_status}),
     )
     session.add(notification)
+    session.add(
+        AuditLog(
+            actor_user_id=user.id,
+            action="BOOKING_CANCELLED",
+            resource_type="Booking",
+            resource_id=str(booking_id),
+            metadata_json=json.dumps({"refund_status": refund_status}),
+        )
+    )
     session.commit()
 
-    return {"booking_id": booking_id, "status": "CANCELLED", "message": "Booking cancelled successfully."}
+    return {
+        "booking_id": booking_id,
+        "status": "CANCELLED",
+        "refund_status": refund_status,
+        "message": "Booking cancelled successfully.",
+    }

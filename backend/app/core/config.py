@@ -59,11 +59,13 @@ class Settings(BaseSettings):
 
     REDIS_URL: str = "redis://localhost:6379/0"
     SEAT_HOLD_TTL_SECONDS: int = 180
-    DEMO_SEED_ON_STARTUP: bool = False
+    DEMO_SEED_ON_STARTUP: bool = True
 
-    # Razorpay
-    RAZORPAY_KEY_ID: str = "rzp_test_T1S4DLu3XvrFRf"
-    RAZORPAY_KEY_SECRET: str = "cLkCtFhWIz0u4AYOmMOQUrhO"
+    # auto: Razorpay when keys exist, otherwise a local demo checkout that still confirms tickets.
+    # demo: never call Razorpay. razorpay: require live keys.
+    PAYMENT_MODE: str = "auto"
+    RAZORPAY_KEY_ID: str = ""
+    RAZORPAY_KEY_SECRET: str = ""
 
     # Email (SendGrid)
     SENDGRID_API_KEY: str | None = None
@@ -79,3 +81,10 @@ class Settings(BaseSettings):
 
 
 settings = Settings()
+
+
+def uses_razorpay() -> bool:
+    mode = (settings.PAYMENT_MODE or "auto").lower()
+    if mode == "demo":
+        return False
+    return bool(settings.RAZORPAY_KEY_ID and settings.RAZORPAY_KEY_SECRET)

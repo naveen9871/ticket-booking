@@ -1,6 +1,7 @@
 from datetime import datetime
 from typing import Optional
 
+from sqlalchemy import UniqueConstraint
 from sqlmodel import Field, SQLModel
 
 
@@ -164,8 +165,27 @@ class Payment(SQLModel, table=True):
     status: str = "INITIATED"
     idempotency_key: str = Field(index=True, unique=True)
     provider_reference: str | None = None
+    provider_payment_id: str | None = None
     created_at: datetime = Field(default_factory=datetime.utcnow)
     updated_at: datetime = Field(default_factory=datetime.utcnow)
+
+
+class SeatReservation(SQLModel, table=True):
+    """One row per occupied seat. The unique key makes double-booking impossible."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    showtime_id: int = Field(index=True)
+    seat_id: str = Field(index=True)
+    lock_key: str = Field(index=True)
+    status: str = "HELD"  # HELD | BOOKED
+    hold_id: int | None = Field(default=None, index=True)
+    hold_token: str | None = Field(default=None, index=True)
+    session_key: str | None = Field(default=None, index=True)
+    booking_id: int | None = Field(default=None, index=True)
+    expires_at: datetime | None = Field(default=None, index=True)
+    created_at: datetime = Field(default_factory=datetime.utcnow)
+
+    __table_args__ = (UniqueConstraint("lock_key", name="uq_seat_lock"),)
 
 
 class Notification(SQLModel, table=True):

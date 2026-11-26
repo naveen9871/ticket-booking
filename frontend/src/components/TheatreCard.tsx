@@ -21,7 +21,7 @@ interface Props {
 
 export function TheatreCard({ theatre, selected, onClick }: Props) {
   const formats = theatre.supported_formats ?? ['Standard']
-  const occ = theatre.occupancy ?? Math.floor(30 + Math.random() * 60)
+  const occ = theatre.occupancy ?? (35 + (Number(theatre.id) % 45))
 
   return (
     <button
